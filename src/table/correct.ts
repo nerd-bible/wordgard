@@ -14,7 +14,7 @@ export const tableCorrection = Correction.onContent(Table, pos => {
   let {schema} = pos.doc
   // Track which rows we must add cells to, so that we can adjust that
   // when fixing collisions.
-  let mustAdd: number[] = [], changes: ChangeSet.Spec[] = []
+  let mustAdd: number[] = [], changes: ChangeSet.Change[] = []
   for (let i = 0; i < map.height; i++) mustAdd.push(0)
   for (let i = 0; i < map.data.problems.length; i++) {
     let prob = map.data.problems[i]
@@ -52,7 +52,7 @@ export const tableCorrection = Correction.onContent(Table, pos => {
   // was taken out of the table, add cells at the start of the row
   // after the bite. Otherwise add them at the end).
   for (let i = 0, curPos = pos.start; i < map.height; i++) {
-    let row = pos.node.content[i] as Plot, end = curPos + row.length
+    let row = pos.content[i] as Plot, end = curPos + row.length
     let add = mustAdd[i]
     if (add > 0) {
       let cell = schema.defaultContentPlot(row.tag.type)!
