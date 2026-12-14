@@ -3,7 +3,8 @@ import {Plot, Leaf, ChangeSet, Mark, Slice, Pos, ValidationError} from "wordgard
 import {Command, undo, redo, insertLineBreak, enter, insertText,
         deleteWord, deleteUnit, deleteToLineEnd, deleteLine,
         toggleEmphasis, toggleStrong, toggleUnderline,
-        transposeChars, deleteSelection, setAlignment, setDirection} from "wordgard/command"
+        createTextblock, transposeChars, deleteSelection,
+        setAlignment, setDirection} from "wordgard/command"
 import {findClusterBreak} from "@marijn/find-cluster-break"
 import {Wordgard} from "./editor"
 import {rangeForClick} from "./selection"
@@ -370,6 +371,8 @@ export class InputState {
     if (!comp || !(comp.target = this.findComposition(comp.target))) return null
     let value = comp.target.nodeValue!
     let fromB = this.posAtDOM(comp.target, 0, 1), toB = fromB + value.length
+    if (toB > wg.state.doc.length || wg.state.doc.textContent({from: fromB, to: toB}) != value)
+      return null
     let disrupted = false
     this.domMapping.iterChanges((fA, tA, fB, tB) => {
       if (fB < toB && tB > fromB) disrupted = true
@@ -746,6 +749,20 @@ function compositionEnd(wg: Wordgard) {
 function compositionUpdate(wg: Wordgard, event: CompositionEvent) {
   LOG_input && console.log(event.type, !!wg.inputState.composing)
   if (!wg.inputState.composing) {
+    // If we're not in a simple inline cursor position, try to fix that first
+    if (!wg.state.sel.from.parent.type.inlineContent || !wg.state.selection.empty) {
+      let fix = createTextblock(wg.state) || deleteSelection(wg.state)
+      if (fix) {
+        let tr = wg.state.update(fix)
+        if (wg.state.selection instanceof GardSelection.Text && wg.state.selection.marks)
+          tr = wg.state.update({...fix, selection: {
+            anchor: tr.newSelection.anchor, marks: wg.state.selection.marks
+          }})
+        wg.dispatch(tr)
+        wg.flush()
+      }
+    }
+
     wg.inputState.composing = {changes: 0, target: null}
 
     let wrap: Mark.Set | null = null
