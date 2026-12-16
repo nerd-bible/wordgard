@@ -140,22 +140,30 @@ function combineModifications(a: null | readonly Modification[], b: null | reado
   return result.length ? result : null
 }
 
-// Transform sets of modifications across each other. The effect of
-// applying b and then transformMods(a, b) should be the same as the
-// effect of applying a and then b.
-function transformModifications(mods: null | readonly Modification[], over: null | readonly Modification[]) {
+// Transform sets of modifications that start in the same doc across
+// each other, so that applying `a` after `b` has the appropriate
+// effect. `before` indicates whether `a` comes before `b` in the
+// observeable change order.
+function transformModifications(mods: null | readonly Modification[], over: null | readonly Modification[], before: boolean) {
   if (!mods || !over) return mods
   let result: Modification[] = []
   scan: for (let mod of mods) {
     let other = over.find(m => m.type == mod.type), {set} = mod.type
-    if (!other) {
+    if (!other || !before && mod.type.set) {
       result.push(mod)
+    } else if (!before) {
+      // Unless this is a removal of a mark that the other mod
+      // changed, add an updated version that starts from `other.add`.
+      if (mod.add !== Clear || other.add === Clear)
+        result.push(new Modification(mod.type, other.add, mod.add))
     } else if (set) {
       let plus = subtractSet(subtractSet(mod.add, other.add, set), other.rem, set)
       let minus = subtractSet(subtractSet(mod.rem, other.add, set), other.rem, set)
       if (plus.length || minus.length) result.push(new Modification(mod.type, minus, plus))
-    } else if (mod.add !== Clear && other.add === Clear && !compareDeep(mod.add, other.rem)) {
-      result.push(mod)
+    } else if (mod.add !== Clear && other.add === Clear) {
+      // Other removes the mark, this one changes it to another value.
+      // Add an add instead of the change.
+      result.push(new Modification(mod.type, Clear, mod.add))
     }
   }
   return result.length ? result : null
@@ -368,9 +376,7 @@ export class ChangeSet {
   /// Merge this change set with another one starting from the same
   /// document (`doc`) by transforming the other over this one and
   /// composing them.
-  merge(doc: Plot.Doc, other: ChangeSet) {
-    return this.empty ? other : other.empty ? this : this.compose(other.transform(doc, this))
-  }
+  merge(doc: Plot.Doc, other: ChangeSet) { return merge(doc, this, other, true) }
 
   /// Compute the inverse of this change set. `doc` is the document
   /// that the change starts from. For a given change `A`,
@@ -716,7 +722,7 @@ function sliceLen(tokens: readonly Token[]) {
 function isArray<T>(val: readonly T[] | any): val is readonly T[] { return Array.isArray(val) }
 
 function createChangeSet(doc: Plot.Doc, spec: ChangeSet.Spec): ChangeSet {
-  if (isArray(spec)) return createPrecise(doc, spec, false)
+  if (isArray(spec)) return createPrecise(doc, spec)
   if (spec instanceof ChangeSet) return spec
   if ("merge" in spec) {
     let result: ChangeSet | undefined
@@ -730,11 +736,11 @@ function createChangeSet(doc: Plot.Doc, spec: ChangeSet.Spec): ChangeSet {
     let {from, to, fit} = spec
     return fitChange(doc, from, to ?? from, fit instanceof Slice ? fit : Slice.of(fit))
   }
-  if ("correct" in spec) return createPrecise(doc, isArray(spec.correct) ? spec.correct : [spec.correct], true)
-  return createPrecise(doc, [spec], false)
+  if ("correct" in spec) return createPrecise(doc, isArray(spec.correct) ? spec.correct : [spec.correct]).correct(doc)
+  return createPrecise(doc, [spec])
 }
 
-function createPrecise(doc: Plot.Doc, changes: readonly ChangeSet.Change[], correct: boolean): ChangeSet {
+function createPrecise(doc: Plot.Doc, changes: readonly ChangeSet.Change[]): ChangeSet {
   let at = 0
   for (let change of changes) {
     if (change.from < at) {
@@ -804,7 +810,7 @@ function createPrecise(doc: Plot.Doc, changes: readonly ChangeSet.Change[], corr
   }
   if (sectionPos < doc.length) addSection(sections, data, doc.length - sectionPos, -1, null)
   let set = ChangeSet.new(sections, data)
-  return spilled.length ? set.merge(doc, createPrecise(doc, spilled, false)) : correct ? set.correct(doc) : set
+  return spilled.length ? merge(doc, set, createPrecise(doc, spilled), false) : set
 }
 
 // Produce a version of setA that applies to the document after setB
@@ -825,7 +831,7 @@ function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: bool
     if (a.keep && b.keep) {
       // Move across ranges skipped by both sets.
       let len = Math.min(a.len, b.len)
-      let mods = before ? transformModifications(a.mods, b.mods) : a.mods
+      let mods = transformModifications(a.mods, b.mods, before)
       addSection(sections, data, len, mods ? -2 : -1, mods)
       a.forward(len)
       b.forward(len)
@@ -883,6 +889,13 @@ function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: bool
       }
     }
   }
+}
+
+function merge(doc: Plot.Doc, a: ChangeSet, b: ChangeSet, fit: boolean) {
+  if (a.empty) return b
+  if (b.empty) return a
+  let tr = transform(b, a, doc, false, fit)
+  return a.compose(fit && tr.fix ? tr.set.compose(tr.fix) : tr.set)
 }
 
 function compose(
@@ -1335,7 +1348,7 @@ function finishFit(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], 
     deltaTokens++
   }
   while (end.parent.type.isInline) end = end.parent.posAfter
-  if (end.parent.type.inlineContent) end = end.parent.posAfter
+  if (end.parent.type.inlineContent && end.parent.parent) end = end.parent.posAfter
   let joinPos = end.pos
   while (deltaTokens < deltaEnd && end.isAtEnd(end.parent) && end.parent.parent) {
     deltaEnd--
