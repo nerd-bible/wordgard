@@ -887,7 +887,9 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
   paste(wg, event) {
     let data = event.clipboardData
     if (!data || wg.state.readOnly) return false
-    doPaste(wg, getHTML(data), getText(data), null, event, wg.inputState.shiftKey)
+    doPaste(wg, getHTML(data), getText(data), null, event,
+            // Shift held, but not shift-insert
+            wg.inputState.shiftKey && wg.inputState.lastKeyCode != 45)
     return true
   },
 
