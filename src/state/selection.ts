@@ -577,8 +577,16 @@ function skipWord(cx: GardSelection.Context, start: number, side: -1 | 1, forwar
       if (!next) return last
       ;({pos, side} = next)
     } else if (visually) {
-      let index = block.toIndex(pos)
-      let spanI = BidiSpan.find(block.order, index, side), span = block.order[spanI]
+      let index = block.toIndex(pos), spanI: number, startIndex = index
+      if (index == 0 && side < 0) { // Start of line.
+        index = block.order[spanI = 0].side(false, block.ltr)
+      } else if (index == block.text.length && side > 0) { // End of line
+        index = block.order[spanI = block.order.length - 1].side(true, block.ltr)
+      } else {
+        spanI = BidiSpan.find(block.order, index, side)
+      }
+      if (index != startIndex) pos = block.fromIndex(index)
+      let span = block.order[spanI]
       if (forward && index == span.side(true, block.ltr)) {
         if (spanI == block.order.length - 1) {
           pos = block.end + 1
