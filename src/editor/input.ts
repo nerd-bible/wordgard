@@ -10,7 +10,7 @@ import {Wordgard} from "./editor"
 import {rangeForClick} from "./selection"
 import browser from "./browser"
 import {getSelection, scrollableParents, DOMNode, textNodeBefore, textNodeAfter,
-        domIndex, isElt, isText} from "./dom"
+        domIndex, isElt, isText, clipMargins} from "./dom"
 import {readClipboard, writeClipboard} from "./clipboard"
 import {eqArray, logException} from "./util"
 import {Tile, TextTile, WidgetTile, CoordPos} from "./tile"
@@ -550,20 +550,20 @@ class MouseSelection {
     if (this.dragging || this.dragging == null && dist(this.startEvent, event) < 10) return
     this.select(this.lastEvent = event)
 
-    let sx = 0, sy = 0
     let left = 0, top = 0, right = this.wg.win.innerWidth, bottom = this.wg.win.innerHeight
     if (this.scrollParents.x) ({left, right} = this.scrollParents.x.getBoundingClientRect())
     if (this.scrollParents.y) ({top, bottom} = this.scrollParents.y.getBoundingClientRect())
-    let margins = this.wg.getScrollMargins()
+    let clipped = clipMargins(new DOMRect(left, top, right - left, bottom - top), this.wg.getCoveredMargins())
 
-    if (event.clientX - margins.left <= left + dragScrollMargin)
-      sx = -dragScrollSpeed(left - event.clientX)
-    else if (event.clientX + margins.right >= right - dragScrollMargin)
-      sx = dragScrollSpeed(event.clientX - right)
-    if (event.clientY - margins.top <= top + dragScrollMargin)
-      sy = -dragScrollSpeed(top - event.clientY)
-    else if (event.clientY + margins.bottom >= bottom - dragScrollMargin)
-      sy = dragScrollSpeed(event.clientY - bottom)
+    let sx = 0, sy = 0
+    if (event.clientX <= clipped.left + dragScrollMargin)
+      sx = -dragScrollSpeed(clipped.left - event.clientX)
+    else if (event.clientX >= clipped.right - dragScrollMargin)
+      sx = dragScrollSpeed(event.clientX - clipped.right)
+    if (event.clientY <= clipped.top + dragScrollMargin)
+      sy = -dragScrollSpeed(clipped.top - event.clientY)
+    else if (event.clientY >= clipped.bottom - dragScrollMargin)
+      sy = dragScrollSpeed(event.clientY - clipped.bottom)
     this.setScrollSpeed(sx, sy)
   }
 

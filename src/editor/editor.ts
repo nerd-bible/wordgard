@@ -259,14 +259,11 @@ export class Wordgard {
       rect = new DOMRect(left, top, Math.max(rect.right, other.right) - left, Math.max(rect.bottom, other.bottom) - top)
     }
 
-    let margins = this.getScrollMargins()
-    let targetRect = new DOMRect(rect.left - margins.left, rect.top - margins.top,
-                                 rect.width + margins.left + margins.right, rect.height + margins.top + margins.bottom)
     let {offsetWidth, offsetHeight} = this.scrollDOM
-    scrollRectIntoView(this.scrollDOM, targetRect, assoc, target.spec.x, target.spec.y,
+    scrollRectIntoView(this.scrollDOM, rect, assoc, target.spec.x, target.spec.y,
                        Math.max(Math.min(target.spec.xMargin, offsetWidth), -offsetWidth),
                        Math.max(Math.min(target.spec.yMargin, offsetHeight), -offsetHeight),
-                       this.state.textLTR)
+                       this.getCoveredMargins(), this.state.textLTR)
   }
 
   private runUpdate(update: Wordgard.Update, domChanges: readonly number[] | null) {
@@ -706,18 +703,13 @@ export class Wordgard {
   static dragMovesSelection = dragBehavior
 
   /// @internal
-  getScrollMargins() {
-    let left = 0, right = 0, top = 0, bottom = 0
+  getCoveredMargins() {
+    let result: {top?: number, bottom?: number, elt: Element}[] = []
     for (let source of this.state.facet(Wordgard.coveredMargins)) {
       let m = source(this)
-      if (m) {
-        if (m.left != null) left = Math.max(left, m.left)
-        if (m.right != null) right = Math.max(right, m.right)
-        if (m.top != null) top = Math.max(top, m.top)
-        if (m.bottom != null) bottom = Math.max(bottom, m.bottom)
-      }
+      if (m) result.push(m)
     }
-    return {left, right, top, bottom}
+    return result
   }
 
   /// Create a theme extension. The first argument can be a
@@ -813,13 +805,15 @@ export class Wordgard {
   /// @internal for testing
   static DocTile = DocTile
 
-  /// Facet that allows extensions to indicate that some amount of
-  /// space around the sides of the scrolling element should be
-  /// considered blocked from view when scrolling something into view.
-  /// This is only used by plugins that introduce elements that cover
-  /// part of the editor (for example a gutter).
-  // FIXME overhaul this to avoid the issues seen in CM
-  static coveredMargins = GardState.Facet.define<(wg: Wordgard) => Partial<DOMRect> | null>({name: "coveredMargins"})
+  /// Facet that allows extensions to indicate that part of the top or
+  /// bottom of the editor should be considered blocked from view when
+  /// scrolling something into view. For example, if there's an
+  /// element up to a given screen y position blocking the top of the
+  /// editor, you could provide `{elt, top: elementBottom}`, with
+  /// `elt` being the element that does the blocking.
+  static coveredMargins = GardState.Facet.define<(wg: Wordgard) => {elt: Element, top?: number, bottom?: number} | null>({
+    name: "coveredMargins"
+  })
 
   /// Given a DOM element that may be a Wordgard editor, retrieve its
   /// editor instance.
