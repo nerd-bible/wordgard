@@ -475,7 +475,7 @@ export function doPaste(
   event: ClipboardEvent | null,
   plain: boolean
 ) {
-  let {from, to} = targetRange || wg.state.selection
+  let {from} = targetRange || wg.state.selection
   let slice = readClipboard(wg.state, html, text, wg.state.doc.resolve(from), plain)
   if (!targetRange) {
     if (!event) {
@@ -488,7 +488,8 @@ export function doPaste(
   }
   if (slice) {
     wg.dispatch({
-      changes: {from, to, fit: slice},
+      changes: targetRange ? {from: targetRange.from, to: targetRange.to, fit: slice}
+        : wg.state.selection.replaceWith(slice),
       selection: targetRange ? undefined : (cx, changes) => {
         let end = -1
         changes.iterChangedRanges((fromA, toA, fromB, toB) => { if (end < 0) end = toB })
@@ -754,7 +755,7 @@ function compositionUpdate(wg: Wordgard, event: CompositionEvent) {
   LOG_input && console.log(event.type, !!wg.inputState.composing)
   if (!wg.inputState.composing) {
     // If we're not in a simple inline cursor position, try to fix that first
-    if (!wg.state.sel.from.parent.type.inlineContent || !wg.state.selection.empty) {
+    if ((!wg.state.sel.from.parent.type.inlineContent || !wg.state.selection.empty) && !wg.state.readOnly) {
       let fix = createTextblock(wg.state) || deleteSelection(wg.state)
       if (fix) {
         let tr = wg.state.update(fix)
